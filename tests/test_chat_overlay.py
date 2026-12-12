@@ -46,7 +46,8 @@ class OverlayTests(unittest.TestCase):
                 app.clean_tiktok(text)
 
     def test_chat_burst_keeps_newest(self):
-        with (patch.object(app, "tk"), patch.object(app, "Tray"),
+        with (patch.object(app, "restore_position"),
+              patch.object(app, "tk"), patch.object(app, "Tray"),
               patch.object(app, "ctypes"), patch.object(app.Overlay, "keys"),
               patch.object(app.Overlay, "keep_top")):
             overlay = app.Overlay({})
