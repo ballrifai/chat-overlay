@@ -6,7 +6,15 @@ Follow public TikTok LIVE and YouTube chat without leaving your game. Messages a
 
 **Windows x64 · Python 3.12 · Tkinter · Win32 · WebSockets · Protobuf**
 
-## Run a demo without an account
+## Start on Windows
+
+Run the Windows installer and launch **ChatOverlay** from the Start menu. On first launch a short overlay guide and a Windows tray notification show the hotkeys. Windows notification settings may hide the balloon. Enter a TikTok username or YouTube handle, then click **Simpan / Save**.
+
+- **F7 → Tes overlay / Test Overlay** shows four sample messages without a live account. Settings hide for four seconds, then return with your edits intact.
+- **Connection status** appears beside the title in F7. The green connected message fades from the overlay after five seconds. Offline and connection errors show the retry delay.
+- **F9** moves or resizes the overlay. **F8** exits. You can also use the tray icon near the clock.
+
+## Run a demo from source
 
 With Python 3.12 and Tcl/Tk installed, open PowerShell in the project folder.
 
@@ -61,7 +69,16 @@ In a 60-second TikTok LIVE test with English selected, **v1.0.1** used a median 
 .\.venv\Scripts\python -m PyInstaller ChatOverlay.spec
 ```
 
-The output is `dist/ChatOverlay/`. Keep personal settings outside this directory because rebuilding replaces its contents. Tests use local fixtures and mocks. Tk tests require a Windows desktop session.
+To build the per-user installer, run the following after PyInstaller with Inno Setup 6.3 or later on PATH.
+
+```powershell
+.\.venv\Scripts\python tools\installer_licenses.py
+ISCC.exe tools\ChatOverlay.iss
+```
+
+The installer in `release/onboarding/` includes the runtime and license notices. It installs under the current user's LocalAppData and leaves personal settings intact on upgrade. Both the installer and app are unsigned unless built with a trusted code-signing certificate. For signed builds, sign the app first, then compile with `/DSignBuild` and an Inno Setup sign tool named `ChatOverlaySign`.
+
+The portable output is `dist/ChatOverlay/`. Keep personal settings outside this directory because rebuilding replaces its contents. Tests use local fixtures and mocks. Tk tests require a Windows desktop session.
 
 ## Privacy and limitations
 

@@ -93,6 +93,7 @@ def trial(mode,seconds,folder):
     pos = folder / "ChatOverlay" / "pos.txt"
     pos.parent.mkdir()
     pos.write_text("380x420+10000+10000")
+    pos.with_name("welcome.txt").write_text("1")  # Keep the tutorial out of pixel counts.
     env = dict(os.environ, LOCALAPPDATA=str(folder))
     account = '' if mode=='test' else mode
     settings = '[chat]\ntiktok = '+account+'\nyoutube = \nmax_lines = 12\nfade_seconds = 20\nfont_size = 11\noutline_width = 0\nbold = 1\nshow_label = 1\n'

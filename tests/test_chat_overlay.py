@@ -82,6 +82,41 @@ class OverlayTests(unittest.TestCase):
             app.tiktok("test", None, {})
             sys.modules["chat_tiktok"].listen.assert_called_once_with("test", None, {})
 
+    def test_connection_summary(self):
+        states = {"TT": "", "YT": ("channel belum live", 60)}
+        self.assertEqual(app.connection_summary(states, "en"), "TT: Connected | YT: Offline")
+        self.assertIn("Offline", app.status_lines(tuple(states.items()), {"TT": 0}, 30, "en")[0][0])
+        self.assertEqual(app.connection_summary({"TT": "nyambung..."}, "en"), "TT: Connecting...")
+        self.assertEqual(app.connection_summary({"TT": ("timeout", 60)}, "en"), "TT: Disconnected")
+        self.assertEqual(app.connection_summary({"TT": ""}, "id"), "TT: Terhubung")
+
+    def test_status_lines(self):
+        status = (("TT", ""), ("YT", ("live selesai", 20)), ("!", "belum ada setting, tekan F7"))
+        lines = app.status_lines(status, {"TT": 100}, 103, "en")
+        self.assertEqual(lines, [("TT: Connected", app.GREEN),
+                                 ("YT: Disconnected (stream ended), retrying in 20 s", app.YELLOW),
+                                 ("!: No accounts configured. Press F7", app.YELLOW)])
+        # "Terhubung" hilang sendiri setelah beberapa detik
+        self.assertEqual(app.status_lines((("TT", ""),), {"TT": 100}, 100 + app.CONNECTED_SHOW, "id"), [])
+
+    def test_test_button_and_first_run(self):
+        overlay = app.Overlay.__new__(app.Overlay)
+        overlay.inbox = app.deque(maxlen=50)
+        overlay.language = "id"
+        overlay.tray = unittest.mock.Mock()
+        overlay.welcome_until = 0
+        overlay.test_chat()
+        self.assertEqual([m[3] for m in overlay.inbox], [f"[TEST] {t}" for _, _, t in app.SAMPLES])
+        with patch.object(app, "WELCOME_FILE") as seen:
+            seen.exists.return_value = False
+            overlay.welcome()
+            overlay.tray.notify.assert_called_once()
+            seen.write_text.assert_called_once()
+            self.assertGreater(overlay.welcome_until, app.time.monotonic())
+            seen.exists.return_value = True
+            overlay.welcome()
+            overlay.tray.notify.assert_called_once()  # cuma sekali seumur pemakaian
+
 
 if __name__ == "__main__":
     unittest.main()

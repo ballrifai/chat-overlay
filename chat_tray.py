@@ -127,6 +127,15 @@ class Tray(threading.Thread):
         if choice:
             self.on_command(commands[choice - 1])
 
+    def notify(self, title, text):
+        """Balon notifikasi Windows di ikon tray (NIF_INFO)."""
+        if not self.added:
+            return
+        self.data.uFlags |= 0x10
+        self.data.szInfoTitle, self.data.szInfo = title[:63], text[:255]
+        shell32.Shell_NotifyIconW(1, ctypes.byref(self.data))  # NIM_MODIFY
+        self.data.uFlags &= ~0x10  # jangan muncul lagi saat ikon dipasang ulang setelah explorer restart
+
     def close(self):
         user32.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
         self.join(2)

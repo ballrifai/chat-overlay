@@ -36,6 +36,11 @@ ENGLISH = {
     "belum ada setting, tekan F7": "No accounts configured. Press F7",
     "Gagal menyimpan setting": "Could not save settings",
     "ukuran huruf tidak tersimpan": "Could not save font size",
+    "Terputus": "Disconnected", "Luring": "Offline",
+    "Terhubung": "Connected", "Tes overlay": "Test Overlay",
+    "ChatOverlay sudah jalan": "ChatOverlay is running",
+    "F7 setting · F9 geser · F8 keluar": "F7 settings · F9 move · F8 exit",
+    "Menu juga ada di ikon tray dekat jam": "The menu is also in the tray icon near the clock",
 }
 
 
@@ -43,10 +48,21 @@ def translate(language, text):
     return ENGLISH.get(text, text) if language == "en" else text
 
 
+def connection_label(language, state):
+    if not state:
+        return translate(language, "Terhubung")
+    if isinstance(state, tuple):
+        offline = state[0] in ("Akun tidak ditemukan atau belum live", "channel belum live",
+                               "video tidak sedang live")
+        return translate(language, "Luring" if offline else "Terputus")
+    return translate(language, state)
+
+
 def status_text(language, status):
     if isinstance(status, tuple):
         reason, seconds = status
+        label = connection_label(language, status)
         if language == "en":
-            return f"Disconnected ({translate(language, reason)}), retrying in {seconds} s"
-        return f"putus ({reason}), coba lagi {seconds} dtk"
+            return f"{label} ({translate(language, reason)}), retrying in {seconds} s"
+        return f"{label} ({reason}), coba lagi {seconds} dtk"
     return translate(language, status)

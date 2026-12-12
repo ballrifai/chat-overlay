@@ -25,7 +25,7 @@ from pathlib import Path
 
 from chat_input import clean_tiktok
 from chat_tray import Tray
-from chat_language import LANGUAGES, translate, status_text
+from chat_language import LANGUAGES, translate, status_text, connection_label
 
 POSITIONS = ("atas-kiri", "atas-tengah", "atas-kanan", "tengah-kiri", "tengah-kanan",
              "bawah-kiri", "bawah-tengah", "bawah-kanan")
@@ -44,6 +44,12 @@ EDIT_KEY, QUIT_KEY, SETTINGS_KEY = 0x78, 0x77, 0x76  # F9, F8, F7
 RETRY = 20  # detik sebelum nyambung ulang setelah putus dari live
 RETRY_OFFLINE = 60  # kalau belum live: jarang-jarang, tiap percobaan makan CPU dan bisa kena blokir
 POS_FILE = Path(os.environ.get("LOCALAPPDATA", ".")) / "ChatOverlay" / "pos.txt"
+WELCOME_FILE = POS_FILE.with_name("welcome.txt")  # ada = panduan pertama kali sudah pernah tampil
+CONNECTED_SHOW = 5  # detik tulisan "Terhubung" tampil, lalu hilang supaya tidak ganggu game
+WELCOME_SHOW = 20  # detik panduan hotkey tampil di overlay saat pertama kali dibuka
+YELLOW, GREEN, WHITE = "#ffd24a", "#5fd9ac", "#ffffff"
+SAMPLES = [("TT", "budi", "halo bang"), ("YT", "Sari", "gg wp, clutch parah barusan"),
+           ("TT", "rz_99", "rank apa nih sekarang?"), ("YT", "Dimas", "nice shot")]
 # di .exe, __file__ ada di folder sementara; config harus di samping exe-nya
 CONFIG = Path(sys.executable if getattr(sys, "frozen", False) else __file__).with_name("chat_overlay.ini")
 CONFIG_TEMPLATE = """[chat]
@@ -195,6 +201,22 @@ def self_check():
     print("self-check OK")
 
 
+def connection_summary(status, language):
+    return " | ".join(f"{p}: {connection_label(language, state)}"
+                      for p, state in tuple(status.items()) if p in ("TT", "YT"))
+
+
+def status_lines(status, connected_at, now, language):
+    """[(teks, warna)]: masalah kuning terus, tersambung hijau sebentar lalu hilang."""
+    lines = []
+    for platform, state in status:
+        if state:
+            lines.append((f"{platform}: {status_text(language, state)}", YELLOW))
+        elif now - connected_at.get(platform, now) < CONNECTED_SHOW:
+            lines.append((f"{platform}: {translate(language, 'Terhubung')}", GREEN))
+    return lines
+
+
 def make_look(cfg):
     """(font, tebal outline, warna, tampilkan label TT/YT) dari setting; nilai yang ngawur diganti bawaan."""
     family = cfg.get("font_family", "").strip() or STYLE["font_family"]
@@ -277,9 +299,7 @@ def youtube(video, push, status):
 
 def fake(_, push, status):
     status["TEST"] = ""
-    lines = itertools.cycle([("TT", "budi", "halo bang"), ("YT", "Sari", "gg wp, clutch parah barusan"),
-                             ("TT", "rz_99", "rank apa nih sekarang?"), ("YT", "Dimas", "nice shot")])
-    for platform, name, text in lines:
+    for platform, name, text in itertools.cycle(SAMPLES):
         push(platform, name, f"[TEST] {text}")
         time.sleep(2.5)
 
@@ -336,6 +356,8 @@ class Overlay:
         self.held = {vk for vk in (EDIT_KEY, QUIT_KEY, SETTINGS_KEY) if self.user32.GetAsyncKeyState(vk) & 0x8000}
         self.inbox = deque(maxlen=NUMBERS["max_lines"][3])
         self.status = {}  # platform -> teks status; kosong berarti tersambung
+        self.connected_at = {}  # platform -> kapan tersambung, buat tulisan "Terhubung" sementara
+        self.welcome_until = 0
         self.set_click_through(True)
         self.commands = queue.Queue()  # perintah dari menu tray, dijalankan di pump()
         self.tray = Tray("ChatOverlay", self.menu, self.commands.put)
@@ -361,7 +383,30 @@ class Overlay:
         # game bisa menurunkan status topmost saat ambil fokus, jadi diulang
         self.user32.SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)
         self.draw()  # biar chat lama tetap hilang dan status tetap baru walau tidak ada pesan
+        if self.settings_window:
+            self.settings_window.refresh_status()
         self.root.after(1000, self.keep_top)
+
+    def welcome(self):
+        """Pertama kali dibuka: panduan hotkey di overlay dan balon notifikasi di tray, sekali saja."""
+        if WELCOME_FILE.exists():
+            return
+        def tr(text):
+            return translate(self.language, text)
+
+        self.welcome_until = time.monotonic() + WELCOME_SHOW
+        self.tray.notify(tr("ChatOverlay sudah jalan"),
+                         f"{tr('F7 setting · F9 geser · F8 keluar')}\n{tr('Menu juga ada di ikon tray dekat jam')}")
+        try:
+            WELCOME_FILE.parent.mkdir(parents=True, exist_ok=True)
+            WELCOME_FILE.write_text("1")
+        except OSError:
+            pass  # gagal simpan cuma berarti panduannya muncul lagi besok
+
+    def test_chat(self):
+        """Tombol Tes overlay: chat contoh langsung muncul di overlay, tanpa live dan tanpa thread."""
+        for platform, name, text in SAMPLES:
+            self.push(platform, name, f"[TEST] {text}")
 
     def menu(self):
         """Dipanggil dari thread tray: cuma baca variabel biasa."""
@@ -479,6 +524,7 @@ class Overlay:
 
     def open_settings(self, draft=None):
         if self.settings_window and self.settings_window.winfo_exists():
+            self.settings_window.deiconify()
             self.settings_window.lift()
             self.settings_window.focus_force()
             return
@@ -518,7 +564,17 @@ class Overlay:
         top = tk.Frame(win, bg=ui.BG)
         top.grid(row=0, column=0, columnspan=2, sticky="we", padx=24, pady=(16, 12))
         ui.label(top, "ChatOverlay", ui.FG, ui.TITLE_FONT).pack(side="left")
-        ui.label(top, tr("Chat TikTok dan YouTube di atas game")).pack(side="left", padx=12, pady=(4, 0))
+        summary = ui.label(top, "")
+        summary.pack(side="left", padx=12, pady=(4, 0))
+
+        def refresh_status():
+            text = connection_summary(getattr(self, "status", {}), code)
+            if not text and time.monotonic() < getattr(self, "welcome_until", 0):
+                text = tr("F7 setting · F9 geser · F8 keluar")
+            summary.configure(text=text or tr("Chat TikTok dan YouTube di atas game"))
+
+        win.refresh_status = refresh_status
+        refresh_status()
 
         def switch_language(_):
             selected = tuple(LANGUAGES)[win.language.current()]
@@ -589,9 +645,22 @@ class Overlay:
                            ("YT", "Dimas", "nice shot")):
                 y = chat_line(stage, look, y, 380, *sample, tags="line") - 4
 
+        restore_timer = None
+
+        def try_overlay():
+            nonlocal restore_timer
+            self.test_chat()
+            # Temporarily uncover the actual overlay without discarding form edits.
+            if restore_timer:
+                win.after_cancel(restore_timer)
+            win.withdraw()
+            restore_timer = win.after(4000, win.deiconify)
+
         def release_form(event):
             if event.widget is not win:
                 return
+            if restore_timer:
+                win.after_cancel(restore_timer)
             # Tk menyimpan callback preview, slider, dan toggle setelah jendela ditutup.
             for variable in form.values():
                 for modes, token in variable.trace_info():
@@ -635,6 +704,7 @@ class Overlay:
             ui.keycap(footer, key, tr(meaning))
         ui.button(footer, tr("Simpan"), save, primary=True).pack(side="right")
         ui.button(footer, tr("Keluar overlay"), self.quit).pack(side="right", padx=8)
+        ui.button(footer, tr("Tes overlay"), try_overlay).pack(side="right")
         win.bind("<Return>", save)
         win.bind("<Escape>", lambda _: win.destroy())
 
@@ -681,24 +751,40 @@ class Overlay:
             self.root.geometry(f"+{x + dx}+{y + dy}")
 
     def draw(self):
-        self.messages = trim(self.messages, time.monotonic(), self.ttl, self.max_lines)
+        now = time.monotonic()
+        self.messages = trim(self.messages, now, self.ttl, self.max_lines)
         width, height = self.root.winfo_width(), self.root.winfo_height()
+        status = tuple(self.status.items())  # salinan: thread chat bisa mengubah dict-nya
+        for platform, state in status:
+            if state:
+                self.connected_at.pop(platform, None)
+            else:
+                self.connected_at.setdefault(platform, now)
+        lines = status_lines(status, self.connected_at, now, self.language)
+        if now < self.welcome_until:
+            lines += [(translate(self.language, text), WHITE) for text in
+                      ("F7 setting · F9 geser · F8 keluar", "Menu juga ada di ikon tray dekat jam")]
         # tuple, bukan list: pump() menambah ke list yang sama, jadi salinan list akan ikut berubah
-        state = (tuple(self.messages), tuple(self.status.items()), width, height, self.editing)
+        state = (tuple(self.messages), tuple(lines), width, height, self.editing)
         if state == self.drawn:  # tidak ada yang berubah, jangan gambar ulang
             return
         self.drawn = state
         c = self.canvas
         c.delete("all")
+        y = 40 if self.editing else 6
+        for text, color in lines:
+            item = outlined(c, self.look, 8, y, color, text=text, font=self.small, anchor="nw", width=width - 16)
+            y = c.bbox(item)[3] + 2
+        top = y if lines or self.editing else 0
         y = height - 8
         for _, platform, name, text in reversed(self.messages):
-            y = chat_line(c, self.look, y, width, platform, name, text) - 4
-            if y < 0:
+            if y <= top:
                 break
-        problems = "\n".join(f"{p}: {status_text(self.language, s)}" for p, s in self.status.items() if s)
-        if problems:
-            outlined(c, self.look, 8, 40 if self.editing else 6, "#ffd24a", text=problems, font=self.small,
-                     anchor="nw", width=width - 16)
+            y = chat_line(c, self.look, y, width, platform, name, text, tags="latest") - 4
+            if y + 4 < top and top:
+                c.delete("latest")
+                break
+            c.dtag("latest")
         if self.editing:
             self.draw_edit_frame(width, height)
 
@@ -716,6 +802,7 @@ if __name__ == "__main__":
         overlay.status["!"] = "Windows tidak menerapkan batas RAM 50 MiB"
     for source in sources:
         overlay.start(*source)
+    overlay.welcome()
     if not sources:
         overlay.status["!"] = "belum ada setting, tekan F7"
         overlay.open_settings()
