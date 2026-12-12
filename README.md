@@ -1,6 +1,6 @@
 # ChatOverlay
 
-Follow public TikTok LIVE and YouTube chat without leaving your game. Messages appear on a transparent, click-through window and fade after a configurable delay. The controls are in Indonesian.
+Follow public TikTok LIVE and YouTube chat without leaving your game. Messages appear on a transparent, click-through window and fade after a configurable delay. Choose Bahasa Indonesia or English in **F7**.
 
 ![ChatOverlay with fictional messages on its built-in preview scene](assets/preview.png)
 
@@ -16,7 +16,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python chat_overlay.py --test
 ```
 
-Press **F8** to exit. For live chat, repeat the last command without `--test`. Enter a public TikTok username or profile link, a YouTube handle or live video ID, or both. Click **Simpan** to save. Leave a platform blank to disable it.
+Press **F8** to exit. For live chat, repeat the last command without `--test`. Enter a public TikTok username or profile link, a YouTube handle or live video ID, or both. Click **Simpan** or **Save**. Leave a platform blank to disable it.
 
 **Portable version** — If you have the Windows ZIP, extract the entire folder to a writable location and run `ChatOverlay.exe`. Keep `_internal` beside it. No Python installation is needed. The executable is unsigned.
 
@@ -34,15 +34,23 @@ Use windowed or borderless fullscreen mode. Exclusive fullscreen may hide the ov
 <details>
 <summary>Settings screenshot</summary>
 
-![Settings panel with empty account fields](assets/settings.png)
+![English settings](assets/settings-en.png)
+
+![Pengaturan Bahasa Indonesia](assets/settings.png)
 
 </details>
+
+## Language
+
+Open **F7**, select **Bahasa Indonesia** or **English** at the top right and click **Simpan / Save**. The dialog previews the language immediately. Saving applies it to the tray, move controls and status messages without reconnecting when accounts stay the same. Viewer messages stay in their original language.
+
+Existing settings default to Indonesian. You can also set `language = en` or `language = id` under `[chat]` in `chat_overlay.ini` while the app is closed.
 
 ## Engineering notes
 
 The first implementation loaded models for events the overlay never displayed. The current TikTok connector decodes just the fields needed for comments and connection control. The UI keeps the latest 50 pending messages and skips redraws when nothing changes.
 
-On Windows x64, **v1.0.1** used a median **49.90 MiB** of resident memory and averaged **0.521% of one logical CPU core** over 60 seconds of active TikTok LIVE chat. The 50 MiB working-set limit was enabled. Windows recorded a brief process peak of 50.004 MiB. See [test conditions and measurements](docs/benchmarks.md) and [how the connector works](docs/architecture.md).
+In a 60-second TikTok LIVE test with English selected, **v1.0.1** used a median **49.91 MiB** of resident memory on Windows x64. The 50 MiB working-set limit was enabled. See [test conditions and measurements](docs/benchmarks.md) and [how the connector works](docs/architecture.md).
 
 ## Test and build
 

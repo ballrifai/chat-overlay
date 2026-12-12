@@ -24,7 +24,9 @@ def setup(win):
     style.theme_use("clam")  # tema bawaan Windows tidak bisa diwarnai
     style.configure("Dark.TCombobox", fieldbackground=FIELD, background=FIELD, foreground=FG, arrowcolor=DIM,
                     bordercolor=FIELD, lightcolor=FIELD, darkcolor=FIELD, insertcolor=FG, padding=4)
-    style.map("Dark.TCombobox", bordercolor=[("focus", ACCENT)])
+    style.map("Dark.TCombobox", bordercolor=[("focus", ACCENT)],
+              fieldbackground=[("readonly", FIELD)], foreground=[("readonly", FG)],
+              selectbackground=[("readonly", FIELD)], selectforeground=[("readonly", FG)])
     for option, value in (("background", FIELD), ("foreground", FG), ("selectBackground", ACCENT),
                           ("selectForeground", ON_ACCENT)):
         win.option_add(f"*TCombobox*Listbox.{option}", value)

@@ -16,6 +16,7 @@ Each enabled platform has a worker thread. Only the UI thread draws on the canva
 | Module | Responsibility |
 | --- | --- |
 | `chat_overlay.py` | Launch, UI loop, YouTube, retries and settings |
+| `chat_language.py` | Indonesian and English interface labels and status messages |
 | `chat_input.py` | TikTok validation for the form and configuration file |
 | `chat_tiktok.py` | Room lookup, handshake, heartbeat, acknowledgments and event decoding |
 | `chat_tray.py` | Windows tray icon and menu |

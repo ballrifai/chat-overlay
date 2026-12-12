@@ -1,6 +1,12 @@
 # Windows benchmark
 
-## ChatOverlay v1.0.1 · TikTok LIVE
+## v1.0.1 language update · TikTok LIVE
+
+The updated Windows x64 package ran for 60 seconds with English selected on the public channel `@aerostreet`. The total working set had a median of **49.91 MiB** and a highest one-second sample of **49.98 MiB** with the 50 MiB limit enabled. Median private working set was 24.58 MiB and median private committed memory was 27.78 MiB. CPU averaged 0.341% of one logical core after five seconds of warm-up.
+
+This run included startup. Chat appeared by second five and changed during the test. The sampling window differs from the earlier run below, so the numbers do not establish a speedup.
+
+## Original v1.0.1 · TikTok LIVE
 
 On 12 December 2026, the Windows x64 release (commit `1d9735e`) ran twice against `@aerostreet`. **All 60 one-second samples in the second run's active chat window fell within the 40–50 MiB target** for total working set. Mean CPU usage during that minute was **0.521% of one logical core**.
 

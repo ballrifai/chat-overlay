@@ -25,6 +25,7 @@ from pathlib import Path
 
 from chat_input import clean_tiktok
 from chat_tray import Tray
+from chat_language import LANGUAGES, translate, status_text
 
 POSITIONS = ("atas-kiri", "atas-tengah", "atas-kanan", "tengah-kiri", "tengah-kanan",
              "bawah-kiri", "bawah-tengah", "bawah-kanan")
@@ -46,6 +47,7 @@ POS_FILE = Path(os.environ.get("LOCALAPPDATA", ".")) / "ChatOverlay" / "pos.txt"
 # di .exe, __file__ ada di folder sementara; config harus di samping exe-nya
 CONFIG = Path(sys.executable if getattr(sys, "frozen", False) else __file__).with_name("chat_overlay.ini")
 CONFIG_TEMPLATE = """[chat]
+language = {language}
 ; username TikTok, tanpa @. Kosongkan kalau tidak dipakai.
 tiktok = {tiktok}
 ; handle channel YouTube (contoh: @namachannel), live dicari otomatis.
@@ -75,7 +77,7 @@ NUMBERS = {"max_lines": ("Jumlah chat di layar", 12, 1, 50),
 
 def format_config(values):
     numbers = {k: default for k, (_, default, _, _) in NUMBERS.items()}
-    return CONFIG_TEMPLATE.format(**{"tiktok": "", "youtube": "", **numbers, **STYLE, **values})
+    return CONFIG_TEMPLATE.format(**{"language": "id", "tiktok": "", "youtube": "", **numbers, **STYLE, **values})
 
 
 def clean_color(text, key):
@@ -291,7 +293,7 @@ def keep_running(platform, source, arg, push, status):
         except Exception as e:
             reason = str(e)[:60] or type(e).__name__
         wait = RETRY if status[platform] == "" else RETRY_OFFLINE  # "" = tadi sempat tersambung
-        status[platform] = f"putus ({reason}), coba lagi {wait} dtk"
+        status[platform] = (reason, wait)
         time.sleep(wait)
 
 
@@ -363,13 +365,16 @@ class Overlay:
 
     def menu(self):
         """Dipanggil dari thread tray: cuma baca variabel biasa."""
-        return [("Posisi", [(p.replace("-", " ").capitalize(), ("pos", p)) for p in POSITIONS]),
-                ("Ukuran kotak", [(f"{n} ({w} x {h})", ("size", (w, h))) for n, (w, h) in SIZES.items()]),
-                ("Ukuran huruf", [(n, ("font", size)) for n, size in FONT_SIZES.items()]),
-                ("Selesai geser (F9)" if self.editing else "Geser manual (F9)", "edit"),
-                ("Setting (F7)", "settings"),
+        def tr(text):
+            return translate(self.language, text)
+
+        return [(tr("Posisi"), [(tr(p.replace("-", " ").capitalize()), ("pos", p)) for p in POSITIONS]),
+                (tr("Ukuran kotak"), [(f"{tr(n)} ({w} x {h})", ("size", (w, h))) for n, (w, h) in SIZES.items()]),
+                (tr("Ukuran huruf"), [(tr(n), ("font", size)) for n, size in FONT_SIZES.items()]),
+                (tr("Selesai geser (F9)" if self.editing else "Geser manual (F9)"), "edit"),
+                (tr("Setting (F7)"), "settings"),
                 None,
-                ("Keluar (F8)", "quit")]
+                (tr("Keluar (F8)"), "quit")]
 
     def toggle_edit(self):
         self.editing = not self.editing
@@ -401,6 +406,7 @@ class Overlay:
 
     def apply_settings(self, cfg):
         """Semua setting selain username/channel."""
+        self.language = cfg.get("language", "id")
         self.ttl = clean_number(cfg.get("fade_seconds", ""), "fade_seconds")
         self.max_lines = clean_number(cfg.get("max_lines", ""), "max_lines")
         self.font, self.outline, self.colors, self.labels = make_look(cfg)
@@ -423,7 +429,7 @@ class Overlay:
         try:
             CONFIG.write_text(format_config(dict(self.cfg)), encoding="utf-8")
         except OSError as e:
-            self.status["!"] = f"ukuran huruf tidak tersimpan: {e}"
+            self.status["!"] = translate(self.language, "ukuran huruf tidak tersimpan") + f": {e}"
 
     def quit(self):
         self.save_pos()
@@ -471,7 +477,7 @@ class Overlay:
             self.open_settings()
         self.root.after(100, self.keys)
 
-    def open_settings(self):
+    def open_settings(self, draft=None):
         if self.settings_window and self.settings_window.winfo_exists():
             self.settings_window.lift()
             self.settings_window.focus_force()
@@ -480,31 +486,56 @@ class Overlay:
         from tkinter import colorchooser, font as tkfont, messagebox, ttk
         import chat_ui as ui
 
+        current = self.cfg if draft is None else draft
+        code = current.get("language", "id")
+        if code not in LANGUAGES:
+            code = "id"
+
+        def tr(text):
+            return translate(code, text)
+
         self.settings_window = win = tk.Toplevel(self.root)
         win.withdraw()  # disusun dulu baru ditampilkan, biar tidak kedip
-        win.title("Setting ChatOverlay")
+        win.title(tr("Setting ChatOverlay"))
         win.resizable(False, False)
         win.attributes("-topmost", True)
         ui.setup(win)
 
-        font, outline, colors, labels = make_look(self.cfg)
-        text = {key: self.cfg.get(key, "").strip() for key in ("tiktok", "youtube")}
+        font, outline, colors, labels = make_look(current)
+        text = {key: current.get(key, "").strip() for key in ("tiktok", "youtube")}
         text.update({"font_family": font[0], "bold": "1" if "bold" in font[2] else "0",
                      "italic": "1" if "italic" in font[2] else "0",
                      "show_label": "1" if labels else "0", **colors})
         form = {key: tk.StringVar(win, value) for key, value in text.items()}
         for key in NUMBERS:
-            form[key] = tk.IntVar(win, clean_number(self.cfg.get(key, ""), key))
+            form[key] = tk.IntVar(win, clean_number(current.get(key, ""), key))
         win.form = form
 
         def number(parent, key, caption=None):
             _, _, low, high = NUMBERS[key]
-            ui.slider(parent, caption or NUMBERS[key][0], form[key], low, high)
+            ui.slider(parent, tr(caption or NUMBERS[key][0]), form[key], low, high)
 
         top = tk.Frame(win, bg=ui.BG)
         top.grid(row=0, column=0, columnspan=2, sticky="we", padx=24, pady=(16, 12))
         ui.label(top, "ChatOverlay", ui.FG, ui.TITLE_FONT).pack(side="left")
-        ui.label(top, "Chat TikTok dan YouTube di atas game").pack(side="left", padx=12, pady=(4, 0))
+        ui.label(top, tr("Chat TikTok dan YouTube di atas game")).pack(side="left", padx=12, pady=(4, 0))
+
+        def switch_language(_):
+            selected = tuple(LANGUAGES)[win.language.current()]
+            if selected == code:
+                return
+            # Rebuild only the dialog. Keep unsaved values separate until Save.
+            pending = {key: str(var.get()) for key, var in form.items()}
+            pending["language"] = selected
+            win.destroy()
+            self.open_settings(pending)
+
+        win.language = ttk.Combobox(top, values=tuple(LANGUAGES.values()), state="readonly",
+                                    width=16, style="Dark.TCombobox", font=ui.FONT)
+        win.language.set(LANGUAGES[code])
+        win.language.pack(side="right")
+        ui.label(top, tr("Bahasa"), ui.DIM, ui.SMALL_FONT).pack(side="right", padx=6)
+        win.language.bind("<<ComboboxSelected>>", switch_language)
 
         stage = ui.game_scene(win, 656, 168)  # satu-satunya bagian yang berwarna: hasil setting di dalam game
         stage.grid(row=1, column=0, columnspan=2, padx=24)
@@ -513,28 +544,28 @@ class Overlay:
         left.grid(row=2, column=0, sticky="nsew", padx=(24, 6), pady=(12, 0))
         right.grid(row=2, column=1, sticky="nsew", padx=(6, 24), pady=(12, 0))
 
-        accounts = ui.card(left, "Akun")
-        first = ui.entry(accounts, form["tiktok"], "Username TikTok", "Boleh tempel link profil")
-        ui.entry(accounts, form["youtube"], "Channel YouTube", "@namachannel, live dicari otomatis")
+        accounts = ui.card(left, tr("Akun"))
+        first = ui.entry(accounts, form["tiktok"], tr("Username TikTok"), tr("Boleh tempel link profil"))
+        ui.entry(accounts, form["youtube"], tr("Channel YouTube"), tr("@namachannel, live dicari otomatis"))
         behaviour = ui.card(left, "Chat", fill=True)
         number(behaviour, "max_lines")
         number(behaviour, "fade_seconds")
 
-        look_card = ui.card(right, "Tampilan", fill=True)
+        look_card = ui.card(right, tr("Tampilan"), fill=True)
         row = tk.Frame(look_card, bg=ui.CARD)
         row.pack(fill="x", pady=(0, 12))
         family = ttk.Combobox(row, textvariable=form["font_family"], width=20, style="Dark.TCombobox",
                               font=ui.FONT,  # "@..." = font vertikal, tidak berguna di sini
                               values=sorted(f for f in tkfont.families(win) if not f.startswith("@")))
         family.pack(side="left")
-        ui.toggle(row, "Miring", form["italic"]).pack(side="right")
-        ui.toggle(row, "Tebal", form["bold"]).pack(side="right", padx=4)
+        ui.toggle(row, tr("Miring"), form["italic"]).pack(side="right")
+        ui.toggle(row, tr("Tebal"), form["bold"]).pack(side="right", padx=4)
         number(look_card, "font_size")
         number(look_card, "outline_width", "Tebal outline")
         row = tk.Frame(look_card, bg=ui.CARD)
         row.pack(fill="x", pady=(4, 8))
-        ui.label(row, "Warna").pack(side="left")
-        ui.toggle(row, "Label TT / YT", form["show_label"]).pack(side="right")
+        ui.label(row, tr("Warna")).pack(side="left")
+        ui.toggle(row, tr("Label TT / YT"), form["show_label"]).pack(side="right")
         swatches = tk.Frame(look_card, bg=ui.CARD)
         swatches.pack(fill="x")
 
@@ -548,7 +579,7 @@ class Overlay:
             swatch = ui.swatch(swatches, caption, form[key].get(), pick)
 
         for (key, (title, _)), caption in zip(COLOR_SETTINGS.items(), ("Chat", "Nama", "TT", "YT", "Outline")):
-            color_swatch(key, caption, title)
+            color_swatch(key, tr(caption), tr(title))
 
         def preview(*_):
             look = make_look({key: str(var.get()) for key, var in form.items()})
@@ -574,10 +605,11 @@ class Overlay:
 
         def save(_=None):
             values = {key: var.get() for key, var in form.items()}
+            values["language"] = code
             try:
                 values["tiktok"] = clean_tiktok(values["tiktok"])
             except ValueError as e:
-                messagebox.showerror("ChatOverlay", str(e), parent=win)
+                messagebox.showerror("ChatOverlay", tr(str(e)), parent=win)
                 first.focus_set()
                 return
             values["youtube"] = clean_youtube(values["youtube"])
@@ -585,7 +617,7 @@ class Overlay:
             try:
                 CONFIG.write_text(format_config(values), encoding="utf-8")
             except OSError as e:
-                messagebox.showerror("ChatOverlay", f"Gagal menyimpan setting:\n{e}", parent=win)
+                messagebox.showerror("ChatOverlay", tr("Gagal menyimpan setting") + f":\n{e}", parent=win)
                 return
             # restart cuma kalau akunnya ganti; tampilan diterapkan langsung biar tidak nyambung ulang terus
             if any(values[k] != self.cfg.get(k, "").strip() for k in ("tiktok", "youtube")):
@@ -600,9 +632,9 @@ class Overlay:
         footer = tk.Frame(win, bg=ui.BG)
         footer.grid(row=3, column=0, columnspan=2, sticky="we", padx=24, pady=16)
         for key, meaning in (("F7", "setting"), ("F9", "geser"), ("F8", "keluar")):
-            ui.keycap(footer, key, meaning)
-        ui.button(footer, "Simpan", save, primary=True).pack(side="right")
-        ui.button(footer, "Keluar overlay", self.quit).pack(side="right", padx=8)
+            ui.keycap(footer, key, tr(meaning))
+        ui.button(footer, tr("Simpan"), save, primary=True).pack(side="right")
+        ui.button(footer, tr("Keluar overlay"), self.quit).pack(side="right", padx=8)
         win.bind("<Return>", save)
         win.bind("<Escape>", lambda _: win.destroy())
 
@@ -632,9 +664,9 @@ class Overlay:
         font = ("Segoe UI", 10, "bold")
         c.create_rectangle(1, 1, width - 2, height - 2, outline=yellow, width=2)
         c.create_rectangle(0, 0, width, 34, fill=yellow, outline="")
-        c.create_text(8, 17, text="Tarik untuk pindah", font=font, anchor="w", fill="#1f1f2b")
+        c.create_text(8, 17, text=translate(self.language, "Tarik untuk pindah"), font=font, anchor="w", fill="#1f1f2b")
         c.create_rectangle(width - 84, 5, width - 6, 29, fill="#1f1f2b", outline="", tags="done")
-        c.create_text(width - 45, 17, text="SELESAI", font=font, fill="#ffffff", tags="done")
+        c.create_text(width - 45, 17, text=translate(self.language, "SELESAI"), font=font, fill="#ffffff", tags="done")
         c.create_polygon(width, height - 30, width, height, width - 30, height, fill=yellow)
 
     def drag(self, event):
@@ -663,7 +695,7 @@ class Overlay:
             y = chat_line(c, self.look, y, width, platform, name, text) - 4
             if y < 0:
                 break
-        problems = "\n".join(f"{p}: {s}" for p, s in self.status.items() if s)
+        problems = "\n".join(f"{p}: {status_text(self.language, s)}" for p, s in self.status.items() if s)
         if problems:
             outlined(c, self.look, 8, 40 if self.editing else 6, "#ffd24a", text=problems, font=self.small,
                      anchor="nw", width=width - 16)
