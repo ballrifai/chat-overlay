@@ -42,7 +42,7 @@ Use windowed or borderless fullscreen mode. Exclusive fullscreen may hide the ov
 
 The first implementation loaded models for events the overlay never displayed. The current TikTok connector decodes just the fields needed for comments and connection control. The UI keeps the latest 50 pending messages and skips redraws when nothing changes.
 
-In a 60-second TikTok-only run, the Windows build had a median working set of **49.92 MiB** with a **50 MiB working-set limit** enabled. See [test conditions and measurements](docs/benchmarks.md) and [how the connector works](docs/architecture.md).
+On Windows x64, **v1.0.1** used a median **49.90 MiB** of resident memory and averaged **0.521% of one logical CPU core** over 60 seconds of active TikTok LIVE chat. The 50 MiB working-set limit was enabled. Windows recorded a brief process peak of 50.004 MiB. See [test conditions and measurements](docs/benchmarks.md) and [how the connector works](docs/architecture.md).
 
 ## Test and build
 

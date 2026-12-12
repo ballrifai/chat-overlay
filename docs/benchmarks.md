@@ -1,16 +1,24 @@
 # Windows benchmark
 
-On 12 December 2026, a Windows x64 build packaged with Python 3.12.10 ran for 60 seconds on one public TikTok LIVE channel. The test sampled the process once per second, using a 380 × 420 window, 12 visible messages at most and a 20-second fade. The label and text colors appeared in the off-screen window during the run. No comments or screenshots are stored by the benchmark.
+## ChatOverlay v1.0.1 · TikTok LIVE
 
-| Metric | Median | Highest sample |
-| --- | ---: | ---: |
-| Total working set | 49.92 MiB | 49.96 MiB |
-| Private working set | 26.01 MiB | 26.12 MiB |
-| Private committed memory | 28.27 MiB | 28.42 MiB |
+On 12 December 2026, the Windows x64 release (commit `1d9735e`) ran twice against `@aerostreet`. **All 60 one-second samples in the second run's active chat window fell within the 40–50 MiB target** for total working set. Mean CPU usage during that minute was **0.521% of one logical core**.
 
-Mean CPU usage was 0.682% of one logical core after five seconds of warm-up. These results describe one short run. They do not establish long-session performance or combined TikTok and YouTube usage.
+| Metric (MiB) | Minimum | Median | Highest sample |
+| --- | ---: | ---: | ---: |
+| Total working set | 49.844 | 49.902 | 49.996 |
+| Private working set | 25.801 | 26.004 | 26.145 |
+| Private committed memory | 27.902 | 28.148 | 28.441 |
 
-The TikTok-only mode asks Windows to limit resident pages to 50 MiB. This can cause pages to be reloaded. Private committed memory is a separate measure. A 10-second simulated run without live providers had a median working set of 33.39 MiB. The two modes have different workloads.
+Windows confirmed that the TikTok-only **50 MiB working-set limit** was active. Its process-lifetime peak counter recorded **50.004 MiB** in both runs, 4 KiB above the nominal limit. This counter includes startup and can capture peaks between samples. The limit applies to resident pages and may cause Windows to reload pages later. Private committed memory measures a separate allocation.
+
+### Test conditions
+
+- The executable and bundled runtime matched the v1.0.1 release ZIP. Both runs used a 380 × 420 off-screen window with up to 12 messages and a 20-second fade.
+- **Run 1 (120 seconds)** needed a reconnect. Chat first appeared at second 70. The 51 samples from then through second 120 had a median working set of 49.914 MiB.
+- **Run 2 (65 seconds)** showed chat at second 5. The table covers seconds 6–65. Changing label and text pixel counts indicated activity without saving messages or screenshots.
+
+These short runs do not establish performance over several hours or with YouTube enabled. For context, v1.0.0 measured 49.92 MiB median total working set and 0.682% CPU on one core. Its sampling window included startup, so small differences should not be interpreted as a speedup.
 
 ## Reproduce
 
@@ -18,7 +26,9 @@ Build the executable as described in the [README](../README.md). Close any other
 
 ```powershell
 .\.venv\Scripts\python tools\benchmark.py test 10
-.\.venv\Scripts\python tools\benchmark.py aerostreet 60
+.\.venv\Scripts\python tools\benchmark.py aerostreet 120
 ```
 
 Replace `aerostreet` with a public username currently live. The tool copies the build into a temporary directory and uses isolated settings. Check for changing pink and white pixel counts and the absence of a persistent yellow error before treating a run as live. A blank or disconnected overlay can consume less memory. The pixel check is a heuristic.
+
+The standard command summarizes the entire run, including connection time. For the table above, an additional sampler started the 60-second measurement after chat appeared and read the Windows peak counter separately. The standard command alone does not report that peak.
