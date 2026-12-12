@@ -71,8 +71,9 @@ class ChatTests(unittest.TestCase):
 
     def test_reject_untrusted_server(self):
         for url in ("ws://a.tiktok.com", "wss://evil.tiktok.com.example", "wss://example.org"):
-            with self.assertRaises(ValueError):
-                tt.socket_url(tt.Result(server=url, cursor="a"), 123)
+            initial = tt.Result(server=url, cursor="a", params=[tt.Pair(key="k", value="v")])
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "^Alamat server TikTok tidak valid$"):
+                tt.socket_url(initial, 123)
 
 
 if __name__ == "__main__":

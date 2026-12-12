@@ -119,6 +119,18 @@ def trim(messages, now, ttl, max_lines):
     return [m for m in messages if now - m[0] < ttl][-max_lines:]
 
 
+def restore_position(root):
+    """Use the default if the saved Tk geometry is missing, incomplete or unreadable."""
+    try:
+        saved = POS_FILE.read_text(encoding="ascii").strip()
+        if re.fullmatch(r"[1-9][0-9]{0,4}x[1-9][0-9]{0,4}(?:[+-]-?[0-9]{1,6}){2}", saved):
+            root.geometry(saved)
+            return
+    except (OSError, UnicodeError, tk.TclError):
+        pass
+    root.geometry("380x420+30+200")
+
+
 def preset_position(name, area, width, height, gap=10):
     """name = 'atas-kiri' dst; area = (kiri, atas, kanan, bawah) layar yang boleh dipakai."""
     left, top, right, bottom = area
@@ -303,7 +315,7 @@ class Overlay:
         self.root = root = tk.Tk()
         root.title("ChatOverlay")
         root.overrideredirect(True)
-        root.geometry(POS_FILE.read_text() if POS_FILE.exists() else "380x420+30+200")
+        restore_position(root)
         root.attributes("-topmost", True)
         root.attributes("-transparentcolor", KEY)
         self.canvas = tk.Canvas(root, bg=KEY, highlightthickness=0)

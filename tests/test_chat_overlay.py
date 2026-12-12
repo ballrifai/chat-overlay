@@ -8,6 +8,27 @@ import chat_overlay as app
 
 class OverlayTests(unittest.TestCase):
 
+    def test_restore_position(self):
+        with patch.object(app, "POS_FILE") as pos:
+            root = unittest.mock.Mock()
+            for value in ("", "broken", "0x420+1+2", "380x420", "123x45+1+2xyz"):
+                with self.subTest(value=value):
+                    pos.read_text.return_value = value
+                    app.restore_position(root)
+                    root.geometry.assert_called_with("380x420+30+200")
+            pos.read_text.return_value = "480x320+20+40"
+            app.restore_position(root)
+            root.geometry.assert_called_with("480x320+20+40")
+            root.geometry.side_effect = [app.tk.TclError(), None]
+            app.restore_position(root)
+            root.geometry.assert_called_with("380x420+30+200")
+            root.geometry.side_effect = None
+            for error in (PermissionError(), FileNotFoundError(), UnicodeError()):
+                pos.read_text.side_effect = error
+                app.restore_position(root)
+                root.geometry.assert_called_with("380x420+30+200")
+            pos.write_text.assert_not_called()
+
     def test_tiktok_memory_budget(self):
         with patch.object(app.ctypes.windll.kernel32, "SetProcessWorkingSetSizeEx") as limit:
             limit.return_value = 0

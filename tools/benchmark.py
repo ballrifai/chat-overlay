@@ -37,7 +37,8 @@ class Mem(c.Structure):
 
 def memory(p):
     m=Mem()
-    assert c.windll.psapi.GetProcessMemoryInfo(handle(int(p._handle)),c.byref(m),c.sizeof(m))
+    if not c.windll.psapi.GetProcessMemoryInfo(handle(int(p._handle)), c.byref(m), c.sizeof(m)):
+        raise c.WinError()
     return [getattr(m,k)/1048576 for k in ['pws','pm','ws']]
 
 
@@ -62,9 +63,11 @@ def stats(p):
     bmp=gdi.CreateCompatibleBitmap(dc,380,420)
     old=gdi.SelectObject(dest,bmp)
     try:
-        assert user.PrintWindow(h,dest,3)
+        if not user.PrintWindow(h, dest, 3):
+            raise OSError("PrintWindow failed")
         pixels=c.create_string_buffer(380*420*4)
-        assert gdi.GetBitmapBits(bmp,len(pixels),pixels)
+        if gdi.GetBitmapBits(bmp, len(pixels), pixels) != len(pixels):
+            raise OSError("Incomplete bitmap from GetBitmapBits")
         # Count status yellow, label pink, message white and background. No image saved.
         return tuple(pixels.raw.count(color) for color in (b'\x4a\xd2\xff', b'\x7b\x4f\xff', b'\xff\xff\xff',b'\x01\x01\x01'))
     finally:
@@ -76,7 +79,8 @@ def stats(p):
 
 def cpu(p):
     vals=[c.c_ulonglong() for i in range(4)]
-    assert c.windll.kernel32.GetProcessTimes(handle(int(p._handle)),*[c.byref(v) for v in vals])
+    if not c.windll.kernel32.GetProcessTimes(handle(int(p._handle)), *[c.byref(v) for v in vals]):
+        raise c.WinError()
     return (vals[2].value+vals[3].value)/1e7
 
 
