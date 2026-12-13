@@ -58,7 +58,7 @@ Existing settings default to Indonesian. You can also set `language = en` or `la
 
 The first implementation loaded models for events the overlay never displayed. The current TikTok connector decodes just the fields needed for comments and connection control. The UI keeps the latest 50 pending messages and skips redraws when nothing changes.
 
-In a 60-second TikTok LIVE test with English selected, **v1.0.1** used a median **49.91 MiB** of resident memory on Windows x64. The 50 MiB working-set limit was enabled. See [test conditions and measurements](docs/benchmarks.md) and [how the connector works](docs/architecture.md).
+In a TikTok-only LIVE test on Windows x64, the build from this branch used a median **49.87 MiB** of resident memory with the 50 MiB working-set limit enabled. After a 10-second warm-up, all 60 one-second samples fell within the 40–50 MiB target. The highest sample was **49.98 MiB**. See [test conditions and measurements](docs/benchmarks.md) and [how the connector works](docs/architecture.md).
 
 ## Test and build
 

@@ -1,5 +1,19 @@
 # Windows benchmark
 
+## 13 December 2026 · TikTok LIVE after the overlay fixes
+
+The Windows x64 build with the replay, settings, preview, exit and rendering fixes ran for 70 seconds on `@aerostreet`. TikTok was the only source and the 50 MiB working-set limit was enabled. Chat appeared by second 5. Changing label and text pixel counts confirmed activity during the run.
+
+**All 60 one-second samples from seconds 11–70 met the 40–50 MiB target** for total resident memory. CPU averaged **0.553% of one logical core** over seconds 5–70.
+
+| Metric (MiB) | Minimum | Median | Highest sample |
+| --- | ---: | ---: | ---: |
+| Total working set | 49.80 | 49.87 | 49.98 |
+| Private working set | 24.75 | 24.82 | 24.95 |
+| Private committed memory | 28.12 | 28.32 | 28.37 |
+
+The first sample during startup was 34.09 MiB. No one-second sample exceeded 50 MiB. Shorter spikes between samples, multi-hour sessions and simultaneous YouTube chat were not measured. The overlay ran off-screen at 380 × 420 with 12 messages, a 20-second fade, font size 11 and no outline.
+
 ## v1.0.1 language update · TikTok LIVE
 
 The updated Windows x64 package ran for 60 seconds with English selected on the public channel `@aerostreet`. The total working set had a median of **49.91 MiB** and a highest one-second sample of **49.98 MiB** with the 50 MiB limit enabled. Median private working set was 24.58 MiB and median private committed memory was 27.78 MiB. CPU averaged 0.341% of one logical core after five seconds of warm-up.
@@ -32,9 +46,9 @@ Build the executable as described in the [README](../README.md). Close any other
 
 ```powershell
 .\.venv\Scripts\python tools\benchmark.py test 10
-.\.venv\Scripts\python tools\benchmark.py aerostreet 120
+.\.venv\Scripts\python tools\benchmark.py aerostreet 70
 ```
 
 Replace `aerostreet` with a public username currently live. The tool copies the build into a temporary directory and uses isolated settings. Check for changing pink and white pixel counts and the absence of a persistent yellow error before treating a run as live. A blank or disconnected overlay can consume less memory. The pixel check is a heuristic.
 
-The standard command summarizes the entire run, including connection time. For the table above, an additional sampler started the 60-second measurement after chat appeared and read the Windows peak counter separately. The standard command alone does not report that peak.
+The standard command summarizes the entire run, including connection time. For the 13 December table, we recorded each call to `memory(p)` and summarized the last 60 of 70 readings. For the original v1.0.1 table, an additional sampler started the 60-second measurement after chat appeared and read the Windows peak counter separately. The standard command alone does not report that peak.

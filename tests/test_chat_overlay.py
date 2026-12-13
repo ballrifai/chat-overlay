@@ -1,12 +1,49 @@
 """Regression checks. No live connections, global hotkeys, tray or config writes."""
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import chat_overlay as app
 
 
 class OverlayTests(unittest.TestCase):
+
+    def test_bad_config_preserved_and_accounts_reset(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = Path(directory) / "chat_overlay.ini"
+            with patch.object(app, "CONFIG", cfg):
+                for data in (b"", b"[other]\na=1", b"[chat]\nfoo", b"[chat]\nyoutube=x\nyoutube=y", b"\xff"):
+                    with self.subTest(data=data):
+                        cfg.write_bytes(data)
+                        before = set(cfg.parent.iterdir())
+                        values = app.load_config()
+                        self.assertEqual((values["tiktok"], values["youtube"]), ("", ""))
+                        backup, = set(cfg.parent.iterdir()) - before
+                        self.assertEqual(backup.read_bytes(), data)
+                        self.assertEqual(app.load_config()["font_size"], "13")
+                        self.assertEqual(set(cfg.parent.iterdir()), before | {backup})
+                cfg.write_bytes(b"\xef\xbb\xbf[chat]\ntiktok=demo")
+                self.assertEqual(app.load_config()["tiktok"], "demo")
+
+    def test_unreadable_config_still_opens_settings(self):
+        with patch.object(app, "CONFIG") as cfg:
+            cfg.read_text.side_effect = PermissionError()
+            values = app.load_config()
+            self.assertFalse(values["tiktok"] or values["youtube"])
+            cfg.rename.assert_not_called()
+            cfg.open.assert_not_called()
+
+    def test_quit_even_if_position_is_read_only(self):
+        overlay = app.Overlay.__new__(app.Overlay)
+        overlay.root = unittest.mock.Mock()
+        overlay.tray = unittest.mock.Mock()
+        with patch.object(app, "POS_FILE") as pos:
+            pos.write_text.side_effect = PermissionError()
+            overlay.quit()
+        overlay.tray.close.assert_called_once()
+        overlay.root.destroy.assert_called_once()
 
     def test_restore_position(self):
         with patch.object(app, "POS_FILE") as pos:
@@ -99,14 +136,69 @@ class OverlayTests(unittest.TestCase):
         # "Terhubung" hilang sendiri setelah beberapa detik
         self.assertEqual(app.status_lines((("TT", ""),), {"TT": 100}, 100 + app.CONNECTED_SHOW, "id"), [])
 
-    def test_test_button_and_first_run(self):
+    def make_overlay(self):
+        o = app.Overlay.__new__(app.Overlay)
+        o.root = app.tk.Tk()
+        self.addCleanup(o.root.destroy)
+        o.root.withdraw()
+        o.root.geometry("300x260")
+        o.root.update_idletasks()
+        o.canvas = app.tk.Canvas(o.root)
+        o.apply_settings({"font_size": "17", "outline_width": "0"})
+        o.editing = False
+        o.status = {}
+        o.connected_at = {}
+        o.welcome_until = 0
+        o.preview = ()
+        o.settings_window = None
+        o.messages = []
+        o.cfg = {}
+        o.inbox = app.deque(maxlen=50)
+        o.commands = app.queue.Queue()
+        return o
+
+    def test_preview_expires_without_displacing_live_messages(self):
+        o = self.make_overlay()
+        o.ttl, o.max_lines = 600, 4
+        o.push("TT", "Bob", "before")
+        with (patch.object(app.tk.Toplevel, "deiconify"),
+              patch.object(app.tk.Toplevel, "focus_force"), patch.object(o.root, "after")):
+            o.pump()
+            o.open_settings()
+            win = o.settings_window
+            footer = win.grid_slaves(row=3)[0]
+            button = next(b for b in footer.winfo_children()
+                          if isinstance(b, app.tk.Button) and b["text"] == "Tes overlay")
+            with patch.object(win, "after", return_value="preview") as timer, patch.object(win, "after_cancel"):
+                button.invoke()
+                delay, restore = timer.call_args.args
+                self.assertEqual(delay, 4000)
+                o.push("YT", "Ann", "during")
+                o.pump()
+                self.assertTrue(any("[TEST]" in o.canvas.itemcget(i, "text") for i in o.canvas.find_all()))
+                restore()
+            texts = [o.canvas.itemcget(i, "text") for i in o.canvas.find_all()]
+            self.assertIn("TT  Bob: before", texts)
+            self.assertIn("YT  Ann: during", texts)
+            self.assertFalse(any("[TEST]" in t for t in texts))
+            win.destroy()
+
+    def test_long_message_does_not_hide_shorter_chat(self):
+        o = self.make_overlay()
+        o.status = {"TT": ""}
+        now = app.time.monotonic()
+        o.messages = [(now, "TT", "Bob", "hello"), (now, "TT", "Ann", "word " * 100)]
+        o.draw()
+        texts = [o.canvas.itemcget(i, "text") for i in o.canvas.find_all()]
+        self.assertIn("TT: Terhubung", texts)
+        self.assertIn("TT  Bob: hello", texts)
+        self.assertFalse(any("Ann" in text for text in texts))
+
+    def test_first_run(self):
         overlay = app.Overlay.__new__(app.Overlay)
-        overlay.inbox = app.deque(maxlen=50)
         overlay.language = "id"
         overlay.tray = unittest.mock.Mock()
         overlay.welcome_until = 0
-        overlay.test_chat()
-        self.assertEqual([m[3] for m in overlay.inbox], [f"[TEST] {t}" for _, _, t in app.SAMPLES])
         with patch.object(app, "WELCOME_FILE") as seen:
             seen.exists.return_value = False
             overlay.welcome()

@@ -114,12 +114,25 @@ def clean_number(text, key):
 
 
 def load_config():
-    if not CONFIG.exists():
-        CONFIG.write_text(format_config({}), encoding="utf-8")
-    # interpolation=None: link yang berisi % tidak boleh bikin crash
-    parser = configparser.ConfigParser(inline_comment_prefixes=(";",), interpolation=None)
-    parser.read(CONFIG, encoding="utf-8-sig")  # -sig: Notepad kadang menyimpan dengan BOM
-    return parser["chat"]
+    def parse(text):
+        parser = configparser.ConfigParser(inline_comment_prefixes=(";",), interpolation=None)
+        parser.read_string(text)
+        return parser["chat"]
+
+    defaults = format_config({})
+    try:
+        try:
+            return parse(CONFIG.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            pass
+        except (configparser.Error, UnicodeError, KeyError):
+            # Keep the original bytes, even when the encoding is invalid.
+            CONFIG.rename(CONFIG.with_name(f"chat_overlay.broken-{time.time_ns()}.ini"))
+        with CONFIG.open("x", encoding="utf-8") as stream:
+            stream.write(defaults)
+    except OSError:
+        pass  # A read-only folder must not prevent startup.
+    return parse(defaults)
 
 
 def trim(messages, now, ttl, max_lines):
@@ -287,12 +300,20 @@ def youtube(video, push, status):
     if video.startswith("@"):
         video = live_video(video)
     chat = pytchat.create(video_id=video, interruptable=False)
-    if chat.is_replay():  # pytchat diam-diam memutar chat lama kalau videonya sudah tidak live
-        chat.terminate()
-        raise RuntimeError("video tidak sedang live")
-    status["YT"] = ""
+
+    def reject_replay():
+        if chat.is_replay():
+            chat.terminate()
+            raise RuntimeError("video tidak sedang live")
+
+    reject_replay()
     while chat.is_alive():
-        for c in chat.get().sync_items():
+        batch = chat.get()
+        # pytchat can switch to archived chat during its first fetch.
+        reject_replay()
+        chat.raise_for_status()
+        status["YT"] = ""
+        for c in batch.sync_items():
             push("YT", c.author.name, c.message)
     chat.raise_for_status()
 
@@ -351,6 +372,7 @@ class Overlay:
         self.hwnd = self.user32.GetParent(root.winfo_id())
         self.editing = False
         self.messages = []
+        self.preview = ()
         self.drawn = None  # apa yang terakhir digambar, buat skip gambar ulang yang tidak perlu
         # tombol yang sudah tertekan saat start diabaikan sampai dilepas dulu
         self.held = {vk for vk in (EDIT_KEY, QUIT_KEY, SETTINGS_KEY) if self.user32.GetAsyncKeyState(vk) & 0x8000}
@@ -402,11 +424,6 @@ class Overlay:
             WELCOME_FILE.write_text("1")
         except OSError:
             pass  # gagal simpan cuma berarti panduannya muncul lagi besok
-
-    def test_chat(self):
-        """Tombol Tes overlay: chat contoh langsung muncul di overlay, tanpa live dan tanpa thread."""
-        for platform, name, text in SAMPLES:
-            self.push(platform, name, f"[TEST] {text}")
 
     def menu(self):
         """Dipanggil dari thread tray: cuma baca variabel biasa."""
@@ -509,8 +526,11 @@ class Overlay:
         return fresh
 
     def save_pos(self):
-        POS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        POS_FILE.write_text(self.root.geometry())
+        try:
+            POS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            POS_FILE.write_text(self.root.geometry())
+        except OSError:
+            pass  # Position is optional. Keep hotkeys and shutdown working.
 
     def keys(self):
         if self.pressed(QUIT_KEY):
@@ -524,7 +544,7 @@ class Overlay:
 
     def open_settings(self, draft=None):
         if self.settings_window and self.settings_window.winfo_exists():
-            self.settings_window.deiconify()
+            self.settings_window.restore_settings()
             self.settings_window.lift()
             self.settings_window.focus_force()
             return
@@ -647,20 +667,33 @@ class Overlay:
 
         restore_timer = None
 
+        def restore_settings():
+            nonlocal restore_timer
+            if restore_timer is not None:
+                win.after_cancel(restore_timer)
+                restore_timer = None
+                self.preview = ()
+                self.draw()
+            win.deiconify()
+
+        win.restore_settings = restore_settings
+
         def try_overlay():
             nonlocal restore_timer
-            self.test_chat()
-            # Temporarily uncover the actual overlay without discarding form edits.
-            if restore_timer:
+            # Keep draining real chat while the samples temporarily cover it.
+            self.preview = tuple((0, p, name, f"[TEST] {text}") for p, name, text in SAMPLES)
+            self.draw()
+            if restore_timer is not None:
                 win.after_cancel(restore_timer)
             win.withdraw()
-            restore_timer = win.after(4000, win.deiconify)
+            restore_timer = win.after(4000, restore_settings)
 
         def release_form(event):
             if event.widget is not win:
                 return
-            if restore_timer:
+            if restore_timer is not None:
                 win.after_cancel(restore_timer)
+                self.preview = ()
             # Tk menyimpan callback preview, slider, dan toggle setelah jendela ditutup.
             for variable in form.values():
                 for modes, token in variable.trace_info():
@@ -765,7 +798,8 @@ class Overlay:
             lines += [(translate(self.language, text), WHITE) for text in
                       ("F7 setting · F9 geser · F8 keluar", "Menu juga ada di ikon tray dekat jam")]
         # tuple, bukan list: pump() menambah ke list yang sama, jadi salinan list akan ikut berubah
-        state = (tuple(self.messages), tuple(lines), width, height, self.editing)
+        messages = self.preview or tuple(self.messages)
+        state = (messages, tuple(lines), width, height, self.editing)
         if state == self.drawn:  # tidak ada yang berubah, jangan gambar ulang
             return
         self.drawn = state
@@ -777,14 +811,15 @@ class Overlay:
             y = c.bbox(item)[3] + 2
         top = y if lines or self.editing else 0
         y = height - 8
-        for _, platform, name, text in reversed(self.messages):
+        for _, platform, name, text in reversed(messages):
             if y <= top:
                 break
-            y = chat_line(c, self.look, y, width, platform, name, text, tags="latest") - 4
-            if y + 4 < top and top:
+            line_top = chat_line(c, self.look, y, width, platform, name, text, tags="latest")
+            if top and line_top < top:
                 c.delete("latest")
-                break
+                continue
             c.dtag("latest")
+            y = line_top - 4
         if self.editing:
             self.draw_edit_frame(width, height)
 
